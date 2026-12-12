@@ -12,7 +12,10 @@ from astrbot.api.all import AstrBotConfig, Image
 from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.star import Context, Star, register
 from astrbot.core.message.message_event_result import MessageChain
-from astrbot.core.star.star_tools import StarTools
+try:  # 兼容旧版 AstrBot：没有 StarTools 时回退到插件数据目录
+    from astrbot.core.star.star_tools import StarTools
+except Exception:  # pragma: no cover
+    StarTools = None
 from .page_api import PageApi
 
 PLUGIN_NAME = "astrbot_plugin_pixiv_ranking"
@@ -23,7 +26,7 @@ def _cfg(config, key, default=None):
     return config.get(key, default) if hasattr(config, "get") else default
 
 
-@register(PLUGIN_NAME, "小红楼", "定时下载 Pixiv 排行榜图片推送并清理缓存", "1.0.1")
+@register(PLUGIN_NAME, "小红楼", "定时下载 Pixiv 排行榜图片推送并清理缓存", "1.0.2")
 class PixivRankingPlugin(Star):
     def __init__(self, context: Context, config: AstrBotConfig | dict | None = None):
         super().__init__(context, config)
@@ -44,7 +47,21 @@ class PixivRankingPlugin(Star):
             return default
 
     async def initialize(self):
-        data_dir = StarTools.get_data_dir(PLUGIN_NAME)
+        if StarTools is not None and hasattr(StarTools, "get_data_dir"):
+            data_dir = StarTools.get_data_dir(PLUGIN_NAME)
+        else:
+            # 旧版 AstrBot 回退：优先用 context 的数据目录接口
+            data_dir = None
+            for attr in ("get_data_dir", "get_plugin_data_dir"):
+                fn = getattr(self.context, attr, None)
+                if callable(fn):
+                    try:
+                        data_dir = fn(PLUGIN_NAME)
+                        break
+                    except Exception:
+                        data_dir = None
+            if not data_dir:
+                data_dir = str(Path("data") / "plugin_data" / PLUGIN_NAME)
         self.data_dir = Path(data_dir)
         self.temp_dir = self.data_dir / "cache"
         self.temp_dir.mkdir(parents=True, exist_ok=True)

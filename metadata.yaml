@@ -12,10 +12,10 @@ help: |
   send_interval_minutes、timezone、filter_r18、filter_r18g、
   group_whitelist、group_blacklist、cache_ttl_hours、
   request_timeout、lolicon_proxy_origins。
-version: 1.0.1
+version: 1.0.2
 author: 小红楼
 repo: ""
-astrbot_version: ">=4.3.0"
+astrbot_version: ">=4.0.0"
 tags:
   - pixiv
   - ranking
