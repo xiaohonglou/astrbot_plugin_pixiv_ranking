@@ -1,0 +1,22 @@
+name: astrbot_plugin_pixiv_ranking
+display_name: Pixiv图片定时推送
+short_desc: 定时下载 Pixiv 排行榜图片并推送，缓存 24h 后清理
+desc: >-
+  定时拉取 Pixiv 排行榜（日/周/月）图片，推送到群聊（默认全局，
+  支持白名单/黑名单），下载缓存 24 小时后自动清理。支持手动触发。
+help: |
+  命令：
+  /pixivrank  手动拉取并推送一次排行榜
+  /pixivrank_help  查看帮助
+  配置：pixiv_cookie、ranking_mode、ranking_count、send_start_time、send_end_time、
+  send_interval_minutes、timezone、filter_r18、filter_r18g、
+  group_whitelist、group_blacklist、cache_ttl_hours、
+  request_timeout、lolicon_proxy_origins。
+version: 1.0.0
+author: 小红楼
+repo: ""
+astrbot_version: ">=4.5.0"
+tags:
+  - pixiv
+  - ranking
+  - cron

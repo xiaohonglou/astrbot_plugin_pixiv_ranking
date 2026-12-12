@@ -1,0 +1,104 @@
+﻿{
+  "pixiv_cookie": {
+    "description": "Pixiv 登录 Cookie",
+    "hint": "浏览器登录 pixiv.net 后导出的 Cookie 字符串（含 PHPSESSID）。留空则使用 Lolicon/第三方。",
+    "type": "string",
+    "default": ""
+  },
+  "ranking_mode": {
+    "description": "排行榜模式",
+    "hint": "day / week / month / day_male / day_female / week_original / week_rookie / day_manga",
+    "type": "string",
+    "default": "day"
+  },
+  "ranking_count": {
+    "description": "每次推送图片数",
+    "hint": "建议 1-10，最大 30。",
+    "type": "int",
+    "default": 1
+  },
+  "timezone": {
+    "description": "时区",
+    "hint": "IANA 时区名，如 Asia/Shanghai。",
+    "type": "string",
+    "default": "Asia/Shanghai"
+  },
+  "filter_ai": {
+    "description": "过滤 AI 作品",
+    "hint": "开启后跳过 AI 生成的作品（illust_ai_type=2 或含 AI 标签）。",
+    "type": "bool",
+    "default": true
+  },
+  "filter_r18g": {
+    "description": "过滤 R18G",
+    "hint": "开启后跳过 R18G 作品（x_restrict=2）。",
+    "type": "bool",
+    "default": true
+  },
+  "filter_r18": {
+    "description": "过滤 R18",
+    "hint": "开启后跳过 R18 作品（x_restrict=1）。",
+    "type": "bool",
+    "default": true
+  },
+  "send_start_time": {
+    "description": "每日发送开始时间",
+    "hint": "HH:MM，如 09:00。",
+    "type": "string",
+    "default": "09:00"
+  },
+  "send_end_time": {
+    "description": "每日发送结束时间",
+    "hint": "HH:MM，如 21:00。",
+    "type": "string",
+    "default": "21:00"
+  },
+  "send_interval_minutes": {
+    "description": "发送间隔（分钟）",
+    "hint": "窗口内每隔多少分钟推送一次，如 60。",
+    "type": "int",
+    "default": 60
+  },
+  "group_whitelist": {
+    "description": "群白名单",
+    "hint": "只向这些群推送；留空表示所有群（默认全局）。",
+    "type": "list",
+    "default": []
+  },
+  "group_blacklist": {
+    "description": "群黑名单",
+    "hint": "这些群不推送。",
+    "type": "list",
+    "default": []
+  },
+  "cache_ttl_hours": {
+    "description": "缓存清理周期（小时）",
+    "hint": "下载图片缓存保留时长，默认 24 小时。",
+    "type": "int",
+    "default": 24
+  },
+  "request_timeout": {
+    "description": "请求超时（秒）",
+    "hint": "Pixiv API 与图片下载超时。",
+    "type": "float",
+    "default": 30.0
+  },
+  "lolicon_proxy_origins": {
+    "description": "图片反代 origin 列表",
+    "hint": "每行一个 HTTP(S) origin，用于 Lolicon 图片加速。可选。",
+    "type": "string",
+    "default": ""
+  },
+  "third_party_enable": {
+    "description": "启用第三方图床",
+    "hint": "开启后优先从下方 URL 获取图片，关闭则使用 Pixiv/Lolicon。",
+    "type": "bool",
+    "default": false
+  },
+  "third_party_url": {
+    "description": "第三方图床接口 URL",
+    "hint": "支持 {count} 占位符，返回 JSON，图片数组字段可为 pic/pics/images/urls/data。需自行填写。",
+    "type": "string",
+    "default": ""
+  }
+}
