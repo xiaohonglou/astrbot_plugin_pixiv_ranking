@@ -50,52 +50,36 @@ class PageApi:
                 groups.append({"group_id":gid,"group_name":name,"name":name,"avatar":f"https://p.qlogo.cn/gh/{gid}/{gid}/"})
         return ok({"groups":groups})
     async def get_config(self):
-        # 优先读内存中的 AstrBot 配置，保证与面板同步
+        # 统一读 AstrBot 注入的配置对象，保证与面板同步
         c = getattr(self.plugin, "config", None)
-        if isinstance(c, dict) and c:
-            d = dict(c)
-        else:
-            base=Path("/AstrBot/data/config/astrbot_plugin_pixiv_ranking_config.json")
-            if not base.exists():
-                base=Path("data/config/astrbot_plugin_pixiv_ranking_config.json")
-            try:
-                d=json.loads(base.read_text(encoding="utf-8-sig"))
-            except Exception:
-                d={}
-        schema_path=Path("/AstrBot/data/plugins/astrbot_plugin_pixiv_ranking/_conf_schema.json")
-        if not schema_path.exists():
-            schema_path=Path("data/plugins/astrbot_plugin_pixiv_ranking/_conf_schema.json")
+        d = dict(c) if hasattr(c, "items") else {}
+        # schema 与本文件同目录，用模块路径定位，不依赖安装位置
+        schema_path = Path(__file__).resolve().parent / "_conf_schema.json"
         try:
-            schema=json.loads(schema_path.read_text(encoding="utf-8-sig"))
+            schema = json.loads(schema_path.read_text(encoding="utf-8-sig"))
         except Exception:
-            schema={}
-        return ok({"schema":schema,"values":d})
+            schema = {}
+        return ok({"schema": schema, "values": d})
+
     async def save_config(self):
-        payload=await read_json({})
+        payload = await read_json({})
         if not isinstance(payload, dict) or not payload:
             return fail("没有需要保存的配置项")
-        base=Path("/AstrBot/data/config/astrbot_plugin_pixiv_ranking_config.json")
-        if not base.exists():
-            base=Path("data/config/astrbot_plugin_pixiv_ranking_config.json")
-        try:
-            old=json.loads(base.read_text(encoding="utf-8-sig")) if base.exists() else {}
-        except Exception:
-            old={}
-        old.update(payload)
-        base.write_text(json.dumps(old, ensure_ascii=False, indent=2), encoding="utf-8-sig")
-        # 更新内存配置，不替换对象（保持 AstrBotConfig 类型）
         c = getattr(self.plugin, "config", None)
-        if isinstance(c, dict):
-            c.clear()
-            c.update(old)
-        else:
-            self.plugin.config = old
-        # 同步到 AstrBot 配置管理器
+        if c is None:
+            return fail("配置对象不可用")
+        # 通过 AstrBotConfig 标准接口合并并持久化
         try:
-            if hasattr(self.plugin.config, "save_config"):
-                self.plugin.config.save_config()
-            elif hasattr(self.plugin.config, "save_config_async"):
-                await self.plugin.config.save_config_async()
-        except Exception:
-            pass
-        return ok({"ok":True})
+            if hasattr(c, "save_config_async"):
+                await c.save_config_async(payload)
+            elif hasattr(c, "save_config"):
+                c.save_config(payload)
+            else:
+                if isinstance(c, dict):
+                    c.update(payload)
+                else:
+                    return fail("配置对象不支持保存")
+        except Exception as e:
+            logger.error(f"[PixivRank] 保存配置失败: {e}")
+            return fail(f"保存配置失败: {e}")
+        return ok({"ok": True})

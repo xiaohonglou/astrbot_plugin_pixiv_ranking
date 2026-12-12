@@ -23,7 +23,7 @@ def _cfg(config, key, default=None):
     return config.get(key, default) if hasattr(config, "get") else default
 
 
-@register(PLUGIN_NAME, "小红楼", "定时下载 Pixiv 排行榜图片推送并清理缓存", "1.0.0")
+@register(PLUGIN_NAME, "小红楼", "定时下载 Pixiv 排行榜图片推送并清理缓存", "1.0.1")
 class PixivRankingPlugin(Star):
     def __init__(self, context: Context, config: AstrBotConfig | dict | None = None):
         super().__init__(context, config)
@@ -37,26 +37,9 @@ class PixivRankingPlugin(Star):
 
     # ── 配置读取 ──
     def cfg(self, key, default=None):
-        # 优先读内存配置（AstrBot 面板 / WebUI 同步），其次读文件
-        c = self.config
-        if isinstance(c, dict) and key in c:
-            return c.get(key, default)
+        # 统一通过 AstrBot 注入的 self.config 读取，避免绑定固定安装路径
         try:
-            import json
-            from pathlib import Path
-            p = Path("/AstrBot/data/config/astrbot_plugin_pixiv_ranking_config.json")
-            if not p.exists():
-                p = Path("data/config/astrbot_plugin_pixiv_ranking_config.json")
-            if p.exists():
-                d = json.loads(p.read_text(encoding="utf-8-sig"))
-                if isinstance(d, dict) and key in d:
-                    return d.get(key, default)
-        except Exception:
-            pass
-        if isinstance(c, dict):
-            return c.get(key, default)
-        try:
-            return c.get(key, default)
+            return self.config.get(key, default)
         except Exception:
             return default
 

@@ -12,7 +12,7 @@ help: |
   send_interval_minutes、timezone、filter_r18、filter_r18g、
   group_whitelist、group_blacklist、cache_ttl_hours、
   request_timeout、lolicon_proxy_origins。
-version: 1.0.0
+version: 1.0.1
 author: 小红楼
 repo: ""
 astrbot_version: ">=4.5.0"
