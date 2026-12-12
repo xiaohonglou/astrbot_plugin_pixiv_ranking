@@ -15,7 +15,7 @@ help: |
 version: 1.0.1
 author: 小红楼
 repo: ""
-astrbot_version: ">=4.5.0"
+astrbot_version: ">=4.3.0"
 tags:
   - pixiv
   - ranking
