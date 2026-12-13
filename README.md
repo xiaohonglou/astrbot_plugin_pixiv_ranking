@@ -1,15 +1,16 @@
 # Pixiv图片定时推送
 
-AstrBot 插件：定时拉取 Pixiv 排行榜（日/周/月等）图片，下载缓存后推送到群聊，并在 24 小时后自动清理缓存。使用浏览器 Cookie 登录 Pixiv；无 Pixiv 凭据时可切换到第三方图床，并提供 WebUI 管理页可视化配置。
+AstrBot 插件：定时拉取 Pixiv 排行榜（日/周/月等）图片，下载缓存后推送到群聊，并在 24 小时后自动清理缓存。排行榜数据来自 pixivic（ShareMoe）镜像，无需 Pixiv Cookie；图片走 i.pixiv.re 反代。另提供第三方图床来源与 WebUI 管理页可视化配置。
 
 ## 功能
 
 - 定时推送：按每日发送窗口（开始/结束时间）与间隔分钟自动推送
-- 立即推送：`/pixivrank_now` 立即推送一次并重置计时
 - 手动推送：`/pixivrank` 手动触发一次
-- AI 过滤：`illust_ai_type=2` 或标签含 AI 的作品可开关跳过
+- 排行榜来源：pixivic（ShareMoe）镜像，无需 Cookie；自动跳过广告位
+- 内容过滤：漫画/小说、R18、R18G、AI 作品（按标签精确匹配），均可开关
+- 去重：记录已推送作品 ID 并持久化，优先推送没出现过的
 - 群白名单 / 黑名单（留空 = 全局）
-- Pixiv 登录：浏览器 Cookie，可选 Lolicon 反代加速
+- 图片反代：默认走 i.pixiv.re，可在配置里自定义 origin
 - 第三方图床：开启开关后优先从自定义 URL 拉图，支持 `{count}` 占位
 - WebUI 管理页：可视化编辑全部配置、群列表一键加白/黑名单
 - 24h 缓存自动清理
@@ -28,23 +29,22 @@ AstrBot 插件：定时拉取 Pixiv 排行榜（日/周/月等）图片，下载
 | 命令 | 说明 |
 |------|------|
 | `/pixivrank` | 手动推送一次排行榜 |
-| `/pixivrank_now` | 立即推送一次并重置计时 |
 | `/pixivrank_help` | 查看帮助 |
 
 ## 配置
 
 | 配置项 | 说明 | 默认 |
 |--------|------|------|
-| `pixiv_cookie` | Pixiv 登录 Cookie（浏览器导出，含 PHPSESSID） | 空 |
-| `ranking_mode` | 排行榜模式：day / week / month / day_male / day_female / week_original / week_rookie / day_manga | day |
+| `ranking_mode` | 排行榜模式：day / week / month / day_male / day_female / week_original / week_rookie（数据来自 pixivic 镜像） | day |
 | `ranking_count` | 每次推送图片数（1-30） | 1 |
 | `send_start_time` | 每日发送开始时间 HH:MM | 09:00 |
 | `send_end_time` | 每日发送结束时间 HH:MM | 21:00 |
 | `send_interval_minutes` | 窗口内推送间隔（分钟，≥60 自动转为每小时表达式） | 60 |
 | `timezone` | 时区 IANA 名 | Asia/Shanghai |
-| `filter_ai` | 过滤 AI 作品（illust_ai_type=2 或标签含 AI） | true |
-| `filter_r18g` | 过滤 R18G（x_restrict=2） | true |
-| `filter_r18` | 过滤 R18（x_restrict=1） | true |
+| `filter_ai` | 过滤 AI 作品（标签精确匹配 ai / ai生成 / AI-generated / AIGC / 人工知能 等） | true |
+| `filter_manga` | 过滤漫画/小说，只保留插画 | true |
+| `filter_r18g` | 过滤 R18G（xrestrict=2） | true |
+| `filter_r18` | 过滤 R18（xrestrict=1） | true |
 | `group_whitelist` | 群白名单，留空=全部 | [] |
 | `group_blacklist` | 群黑名单 | [] |
 | `cache_ttl_hours` | 缓存保留时长（小时） | 24 |
@@ -57,10 +57,13 @@ AstrBot 插件：定时拉取 Pixiv 排行榜（日/周/月等）图片，下载
 
 1. 将插件目录放到 `data/plugins/astrbot_plugin_pixiv_ranking/`
 2. 重启 AstrBot 或在插件管理中重载
-3. 在面板填写 `pixiv_cookie` 等配置，或直接使用 WebUI 管理页
-4. 如不使用 Pixiv，开启 `third_party_enable` 并填写 `third_party_url`
+3. 在面板填写 `ranking_mode` 等配置，或直接使用 WebUI 管理页（排行榜走 pixivic 镜像，无需 Cookie）
+4. 如需改用第三方图床，开启 `third_party_enable` 并填写 `third_party_url`
+
+## 过滤流程
+
+从 pixivic 排行榜拉取后，按顺序过滤：广告位 → 漫画/小说 → R18G → R18 → AI 作品 → 无图片链接。筛完随机打乱，去掉已推送过的 ID，再取设定数量。已推送 ID 保存在插件数据目录的 `seen_ids.json`。
 
 ## 依赖
 
-- `pixivpy-async`（排行榜拉取，可选）
-- `aiohttp`（图片下载与第三方图床请求）
+- `aiohttp`（镜像接口请求与图片下载）

@@ -8,14 +8,15 @@ help: |
   命令：
   /pixivrank  手动拉取并推送一次排行榜
   /pixivrank_help  查看帮助
-  配置：pixiv_cookie、ranking_mode、ranking_count、send_start_time、send_end_time、
-  send_interval_minutes、timezone、filter_r18、filter_r18g、
+  配置：ranking_mode、ranking_count、send_start_time、send_end_time、
+  send_interval_minutes、timezone、filter_r18、filter_r18g、filter_manga、
   group_whitelist、group_blacklist、cache_ttl_hours、
   request_timeout、lolicon_proxy_origins。
-version: 1.0.2
+  排行榜数据来自 pixivic 镜像，无需填写 Cookie。
+version: 1.0.3
 author: 小红楼
 repo: ""
-astrbot_version: ">=4.0.0"
+astrbot_version: ">=4.29.4"
 tags:
   - pixiv
   - ranking

@@ -36,7 +36,6 @@ code{font-family:monospace;background:var(--btn2);padding:2px 6px;border-radius:
 </div>
 <div class="card">
   <h3>基本配置</h3>
-  <label>Pixiv 登录 Cookie (pixiv_cookie)</label><textarea id="pixiv_cookie" placeholder="PHPSESSID=xxx; _px3=yyy; ..."></textarea>
   <label>排行榜模式 (ranking_mode)</label><input id="ranking_mode" placeholder="day"/>
   <div class="row">
     <div><label>推送数量 (ranking_count)</label><input id="ranking_count" type="number"/></div>
@@ -48,6 +47,7 @@ code{font-family:monospace;background:var(--btn2);padding:2px 6px;border-radius:
   </div>
   <label>时区 (timezone)</label><input id="timezone"/>
   <label>过滤AI作品 (filter_ai)</label><select id="filter_ai"><option value="true">true</option><option value="false">false</option></select>
+  <label>过滤漫画 (filter_manga)</label><select id="filter_manga"><option value="true">true</option><option value="false">false</option></select>
   <div class="row">
     <div><label>过滤R18G (filter_r18g)</label><select id="filter_r18g"><option value="true">true</option><option value="false">false</option></select></div>
     <div><label>过滤R18 (filter_r18)</label><select id="filter_r18"><option value="true">true</option><option value="false">false</option></select></div>
@@ -82,7 +82,7 @@ async function callApi(method, endpoint, payload){
   if(r && r.success===false) throw new Error(r.error||'请求失败');
   return (r && r.data!==undefined)? r.data : r;
 }
-const fields=['pixiv_cookie','ranking_mode','ranking_count','send_start_time','send_end_time','send_interval_minutes','timezone','filter_ai','filter_r18g','filter_r18','group_whitelist','group_blacklist','cache_ttl_hours','request_timeout','lolicon_proxy_origins','third_party_enable','third_party_url'];
+const fields=['ranking_mode','ranking_count','send_start_time','send_end_time','send_interval_minutes','timezone','filter_ai','filter_manga','filter_r18g','filter_r18','group_whitelist','group_blacklist','cache_ttl_hours','request_timeout','lolicon_proxy_origins','third_party_enable','third_party_url'];
 function setTheme(t){
   document.documentElement.setAttribute('data-theme',t);
   const btn=document.getElementById('themeBtn');

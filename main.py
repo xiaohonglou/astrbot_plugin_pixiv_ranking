@@ -26,17 +26,17 @@ def _cfg(config, key, default=None):
     return config.get(key, default) if hasattr(config, "get") else default
 
 
-@register(PLUGIN_NAME, "小红楼", "定时下载 Pixiv 排行榜图片推送并清理缓存", "1.0.2")
+@register(PLUGIN_NAME, "小红楼", "定时下载 Pixiv 排行榜图片推送并清理缓存", "1.0.3")
 class PixivRankingPlugin(Star):
     def __init__(self, context: Context, config: AstrBotConfig | dict | None = None):
         super().__init__(context, config)
         self.config = config if config is not None else {}
         self.data_dir: Path | None = None
         self.temp_dir: Path | None = None
-        self._client = None
         self._cron_job_ids: set[str] = set()
         self._cron_closed = False
         self._downloader_session = None
+        self._seen_ids: set = set()
 
     # ── 配置读取 ──
     def cfg(self, key, default=None):
@@ -45,6 +45,27 @@ class PixivRankingPlugin(Star):
             return self.config.get(key, default)
         except Exception:
             return default
+
+    def _load_seen_ids(self):
+        try:
+            import json as _json
+            if self._seen_path.exists():
+                data = _json.loads(self._seen_path.read_text(encoding="utf-8"))
+                if isinstance(data, list):
+                    self._seen_ids = set(data)
+        except Exception:
+            self._seen_ids = set()
+
+    def _save_seen_ids(self):
+        try:
+            import json as _json
+            self._seen_path.parent.mkdir(parents=True, exist_ok=True)
+            ids = list(self._seen_ids)[-2000:]
+            self._seen_path.write_text(
+                _json.dumps(ids, ensure_ascii=False), encoding="utf-8"
+            )
+        except Exception:
+            pass
 
     async def initialize(self):
         if StarTools is not None and hasattr(StarTools, "get_data_dir"):
@@ -63,14 +84,10 @@ class PixivRankingPlugin(Star):
             if not data_dir:
                 data_dir = str(Path("data") / "plugin_data" / PLUGIN_NAME)
         self.data_dir = Path(data_dir)
+        self._seen_path = self.data_dir / "seen_ids.json"
+        self._load_seen_ids()
         self.temp_dir = self.data_dir / "cache"
         self.temp_dir.mkdir(parents=True, exist_ok=True)
-        cookie = str(self.cfg("pixiv_cookie", "") or "").strip()
-        if cookie:
-            self._client = "cookie"  # 标记 cookie 模式
-            logger.info(f"{LOG_PREFIX} Pixiv 使用 Cookie 模式")
-        else:
-            self._client = None
         await self._register_cron()
         # 启动时清理过期缓存
         await self._cleanup_expired_cache(force=True)
@@ -106,9 +123,6 @@ class PixivRankingPlugin(Star):
                 await self._cleanup_task
             except Exception:
                 pass
-        if self._client is not None:
-            # pixivpy-async 无 close 方法，直接释放引用即可
-            self._client = None
         logger.info(f"{LOG_PREFIX} 插件已停止")
 
     # ── Cron 注册 ──
@@ -187,14 +201,6 @@ class PixivRankingPlugin(Star):
         h = int(parts[0]); m = int(parts[1]) if len(parts) > 1 else 0
         return h * 60 + m
     async def _fetch_ranking(self) -> list[dict]:
-        # 每次运行时重新同步 cookie 状态，保证 WebUI 修改后立即生效
-        cookie = str(self.cfg("pixiv_cookie", "") or "").strip()
-        if cookie and self._client != "cookie":
-            self._client = "cookie"
-            logger.info(f"{LOG_PREFIX} Pixiv 切换为 Cookie 模式")
-        elif not cookie and self._client == "cookie":
-            self._client = None
-            logger.info(f"{LOG_PREFIX} Pixiv Cookie 已清空")
         count = int(self.cfg("ranking_count", 1) or 1)
         count = max(1, min(count, 30))
         # 第三方图床：开关开启时优先使用（无论 Pixiv 是否可用）
@@ -231,130 +237,121 @@ class PixivRankingPlugin(Star):
                 logger.warning(f"{LOG_PREFIX} 第三方图床拉取失败: {e}")
                 return []
         mode = str(self.cfg("ranking_mode", "day") or "day")
-        if self._client == "cookie":
-            return await self._fetch_ranking_cookie(count, mode)
-        if self._client is None:
-            logger.warning(f"{LOG_PREFIX} 无 Pixiv 客户端且未启用第三方图床")
-            return []
-        filter_r18 = bool(self.cfg("filter_r18", True))
-        filter_r18g = bool(self.cfg("filter_r18g", True))
-        filter_ai = bool(self.cfg("filter_ai", True))
-        try:
-            resp = await self._client.illust_ranking(mode=mode)
-            illusts = resp.get("illusts") or [] if isinstance(resp, dict) else []
-        except Exception as e:
-            logger.warning(f"{LOG_PREFIX} 拉取排行榜失败: {e}")
-            return []
-        result = []
-        for it in illusts:
-            if not isinstance(it, dict):
-                continue
-            xr = it.get("x_restrict", 0)
-            try:
-                xr = int(xr)
-            except (TypeError, ValueError):
-                xr = 0
-            if self._is_male_work(it):
-                continue
-            if filter_ai and self._is_ai_work(it):
-                continue
-            if filter_r18g and xr == 2:
-                continue
-            if filter_r18 and xr == 1:
-                continue
-            result.append(it)
-            if len(result) >= count:
-                break
-        return result
+        # 已移除 pixiv.net 直连，统一走 pixivic 镜像排行榜
+        return await self._fetch_ranking_pixivic(count, mode)
+    async def _fetch_ranking_pixivic(self, count: int, mode: str) -> list[dict]:
+        """通过 pixivic(ShareMoe) 镜像 API 拉取排行榜，适用于 pixiv.net 不可达的环境。"""
+        import aiohttp
+        from datetime import datetime, timedelta
 
-    async def _fetch_ranking_cookie(self, count: int, mode: str) -> list[dict]:
-        cookie = str(self.cfg("pixiv_cookie", "") or "").strip()
         filter_r18 = bool(self.cfg("filter_r18", True))
         filter_r18g = bool(self.cfg("filter_r18g", True))
+        filter_manga = bool(self.cfg("filter_manga", True))
         filter_ai = bool(self.cfg("filter_ai", True))
-        import aiohttp, re
-        url = f"https://www.pixiv.net/ajax/ranking/illust?mode={mode}&offset=0&limit={count * 4 + 10}"
-        headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-            "Referer": "https://www.pixiv.net/ranking.php",
-            "Cookie": cookie,
-        }
+        base = str(
+            self.cfg("pixivic_api_base", "https://pix.ipv4.host") or ""
+        ).strip().rstrip("/") or "https://pix.ipv4.host"
+        # 镜像榜单通常滞后一天，取昨天更稳
+        date_str = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
+        url = f"{base}/ranks"
+        params = {"date": date_str, "mode": mode, "page": 1, "pageSize": count * 4 + 10}
         timeout = float(self.cfg("request_timeout", 30.0) or 30.0)
         try:
             async with aiohttp.ClientSession() as session:
-                async with session.get(url, headers=headers, timeout=aiohttp.ClientTimeout(total=timeout)) as resp:
+                async with session.get(
+                    url,
+                    params=params,
+                    timeout=aiohttp.ClientTimeout(total=timeout),
+                ) as resp:
                     if resp.status != 200:
-                        logger.warning(f"{LOG_PREFIX} Cookie 拉取排行榜失败 HTTP {resp.status}")
+                        logger.warning(
+                            f"{LOG_PREFIX} pixivic 拉取排行榜失败 HTTP {resp.status}"
+                        )
                         return []
                     data = await resp.json(content_type=None)
         except Exception as e:
-            logger.warning(f"{LOG_PREFIX} Cookie 拉取排行榜异常: {e}")
+            logger.warning(f"{LOG_PREFIX} pixivic 拉取排行榜异常: {e}")
             return []
-        if not isinstance(data, dict) or data.get("error"):
-            logger.warning(f"{LOG_PREFIX} Cookie 排行榜返回错误: {data.get('message') if isinstance(data, dict) else data}")
-            return []
-        body = data.get("body") or {}
-        illusts = body.get("illusts") or body.get("thumbs") or []
-        if not isinstance(illusts, list):
+
+        items = data.get("data") if isinstance(data, dict) else data
+        if not isinstance(items, list):
             return []
         result = []
-        for it in illusts:
+        for it in items:
             if not isinstance(it, dict):
                 continue
-            xr = it.get("xRestrict", it.get("x_restrict", 0))
+            # 跳过广告位
+            if str(it.get("type") or "").startswith("ad"):
+                continue
+            # 过滤漫画/小说，只保留插画
+            if filter_manga and str(it.get("type") or "").lower() in (
+                "manga",
+                "novel",
+            ):
+                continue
             try:
-                xr = int(xr)
+                xr = int(it.get("xrestrict", it.get("xRestrict", 0)) or 0)
             except (TypeError, ValueError):
                 xr = 0
             if filter_r18g and xr == 2:
                 continue
             if filter_r18 and xr == 1:
                 continue
-            ai_type = it.get("aiType", it.get("illust_ai_type", 0))
-            try:
-                ai_type = int(ai_type)
-            except (TypeError, ValueError):
-                ai_type = 0
-            if filter_ai and ai_type == 2:
+            # 过滤 AI 作品：标签含 AI / AI-generated 等字样
+            if filter_ai:
+                tag_names = []
+                for t in (it.get("tags") or []):
+                    if isinstance(t, dict):
+                        tag_names.append(str(t.get("name") or "").lower())
+                        tag_names.append(str(t.get("translatedName") or "").lower())
+                    else:
+                        tag_names.append(str(t or "").lower())
+                # 精确匹配 AI 相关标签，避免误伤含 ai 字母的普通标签
+                ai_tags = (
+                    "ai", "ai生成", "ai-generated", "ai generated", "aigc",
+                    "人工知能", "ａｉ", "aiイラスト", "aiart", "ai art",
+                )
+                if any(n.strip() in ai_tags for n in tag_names):
+                    continue
+            urls = it.get("imageUrls") or {}
+            img = ""
+            if isinstance(urls, list) and urls:
+                urls = urls[0] if isinstance(urls[0], dict) else {}
+            if isinstance(urls, dict):
+                img = (
+                    urls.get("large")
+                    or urls.get("original")
+                    or urls.get("medium")
+                    or ""
+                )
+            if not img:
                 continue
-            tags = it.get("tags") or []
-            tag_names = []
-            for t in tags:
-                if isinstance(t, dict):
-                    tag_names.append(str(t.get("name") or t.get("translated_name") or ""))
-                else:
-                    tag_names.append(str(t or ""))
-            lowered = [n.lower() for n in tag_names]
-            if self._is_male_work({"tags": [{"name": n} for n in tag_names]}):
-                continue
-            # 标签含 AI
-            if filter_ai and any("ai" in n.lower() for n in tag_names):
-                continue
-            # 转换图片 URL
-            thumb = it.get("url") or it.get("img") or ""
-            orig_url = self._thumb_to_original(str(thumb))
-            if not orig_url:
-                continue
-            result.append({"_cookie_url": orig_url, "title": it.get("illustTitle") or it.get("title") or ""})
-            if len(result) >= count:
-                break
-        logger.info(f"{LOG_PREFIX} Cookie 模式获取 {len(result)} 张")
-        return result
-
-    @staticmethod
-    def _thumb_to_original(url: str) -> str:
-        # https://i.pximg.net/c/250x250_80_a2/img-master/img/.../xxx_p0_square1200.jpg
-        # -> https://i.pximg.net/img-original/img/.../xxx_p0.jpg
-        import re
-        if not url:
-            return ""
-        u = re.sub(r"/c/\d+x\d+_\d+_[a-z0-9_]+/img-master/img/", "/img-original/img/", url)
-        u = re.sub(r"_square\d+\.(jpg|png|gif|jpeg)", r".\1", u)
-        u = re.sub(r"_master\d+\.(jpg|png|gif|jpeg)", r".\1", u)
-        # 也处理可能的 /img-master/ 直接情况
-        if "/img-master/" in u and "/img-original/" not in u:
-            u = u.replace("/img-master/", "/img-original/")
-        return u
+            # 图片统一走反代，避免直连 i.pximg.net
+            if "i.pximg.net" in img:
+                img = img.replace("i.pximg.net", "i.pixiv.re")
+            artist = it.get("artistPreView") or {}
+            result.append(
+                {
+                    "_direct_url": img,
+                    "id": it.get("id"),
+                    "title": it.get("title", ""),
+                    "userName": artist.get("name", "") if isinstance(artist, dict) else "",
+                }
+            )
+        import random
+        random.shuffle(result)
+        fresh = [x for x in result if x.get("id") not in self._seen_ids]
+        pick = (fresh or result)[:count]
+        for x in pick:
+            self._seen_ids.add(x.get("id"))
+        if len(self._seen_ids) > 2000:
+            self._seen_ids = set(list(self._seen_ids)[-1000:])
+        self._save_seen_ids()
+        logger.info(
+            f"{LOG_PREFIX} pixivic 获取排行榜 {len(result)} 张，本次取 "
+            f"{[(x.get('id'), x.get('title')) for x in pick]}"
+        )
+        return pick
 
     # 男性向标签过滤
     MALE_TEXT_MARKERS = (
@@ -420,6 +417,8 @@ class PixivRankingPlugin(Star):
             url = str(illust["_cnmiw_url"])
         elif isinstance(illust, dict) and illust.get("_cookie_url"):
             url = str(illust["_cookie_url"])
+        elif isinstance(illust, dict) and illust.get("_direct_url"):
+            url = str(illust["_direct_url"])
         else:
             meta_single = illust.get("meta_single_page") or {}
             image_urls = illust.get("image_urls") or {}
@@ -444,6 +443,17 @@ class PixivRankingPlugin(Star):
             o = urlsplit(origin)
             candidates.append(urlunsplit((o.scheme, o.netloc, p.path, p.query, p.fragment)))
         candidates.append(url)
+        # 兜底：pixiv 原图直连不通时，用公共图片反代再试一次
+        try:
+            from urllib.parse import urlsplit, urlunsplit
+            _p = urlsplit(url)
+            if _p.netloc.endswith("pximg.net"):
+                _o = urlsplit("https://i.pixiv.re")
+                candidates.append(
+                    urlunsplit((_o.scheme, _o.netloc, _p.path, _p.query, _p.fragment))
+                )
+        except Exception:
+            pass
         import aiohttp
         timeout = float(self.cfg("request_timeout", 30.0) or 30.0)
         headers = {
@@ -451,8 +461,10 @@ class PixivRankingPlugin(Star):
         }
         if "sinaimg.cn" in url or "sinaimg" in url:
             headers["Referer"] = "https://weibo.com/"
+        elif "ipv4.host" in url or "pixivic.com" in url or "pixiv.re" in url:
+            headers["Referer"] = "https://pixivic.com/"
         else:
-            headers["Referer"] = "https://www.pixiv.net/"
+            headers["Referer"] = "https://pixivic.com/"
         for cu in candidates:
             try:
                 async with aiohttp.ClientSession() as session:
@@ -593,33 +605,12 @@ class PixivRankingPlugin(Star):
         else:
             yield event.plain_result("推送失败，请检查 cookie/网络/配置")
 
-    @filter.command("pixivrank_now")
-    async def cmd_push_now(self, event: AstrMessageEvent):
-        """立即推送一次并重置发送窗口计时。"""
-        event.stop_event()
-        ok = await self._push_ranking()
-        # 重置 cron：删除旧 job 再重新注册，使下次从现在开始计时
-        try:
-            cm = self.context.cron_manager
-            for j in await cm.list_jobs(job_type="basic"):
-                if j.name == "pixiv_ranking_push":
-                    await cm.delete_job(j.job_id)
-                    self._cron_job_ids.discard(j.job_id)
-            await self._register_cron()
-        except Exception as e:
-            logger.warning(f"{LOG_PREFIX} 重置 Cron 失败: {e}")
-        if ok:
-            yield event.plain_result("已立即推送并重置计时")
-        else:
-            yield event.plain_result("推送失败，请检查 cookie/网络/配置")
-
     @filter.command("pixivrank_help")
     async def cmd_help(self, event: AstrMessageEvent):
         event.stop_event()
         yield event.plain_result(
             "Pixiv 排行榜定时推送\n"
             "命令：/pixivrank 手动推送一次\n"
-            "命令：/pixivrank_now 立即推送并重置计时\n"
-            "配置：pixiv_cookie、ranking_mode、ranking_count、send_start_time、send_end_time、send_interval_minutes、timezone、filter_r18、filter_r18g、group_whitelist、group_blacklist、cache_ttl_hours"
+            "配置：ranking_mode、ranking_count、send_start_time、send_end_time、send_interval_minutes、timezone、filter_r18、filter_r18g、filter_manga、group_whitelist、group_blacklist、cache_ttl_hours"
         )
 

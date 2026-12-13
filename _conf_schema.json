@@ -1,10 +1,4 @@
 ﻿{
-  "pixiv_cookie": {
-    "description": "Pixiv 登录 Cookie",
-    "hint": "浏览器登录 pixiv.net 后导出的 Cookie 字符串（含 PHPSESSID）。留空则使用 Lolicon/第三方。",
-    "type": "string",
-    "default": ""
-  },
   "ranking_mode": {
     "description": "排行榜模式",
     "hint": "day / week / month / day_male / day_female / week_original / week_rookie / day_manga",
@@ -26,6 +20,12 @@
   "filter_ai": {
     "description": "过滤 AI 作品",
     "hint": "开启后跳过 AI 生成的作品（illust_ai_type=2 或含 AI 标签）。",
+    "type": "bool",
+    "default": true
+  },
+  "filter_manga": {
+    "description": "过滤漫画",
+    "hint": "开启后跳过漫画类型作品，只保留插画。",
     "type": "bool",
     "default": true
   },
