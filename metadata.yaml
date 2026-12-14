@@ -13,7 +13,7 @@ help: |
   group_whitelist、group_blacklist、cache_ttl_hours、
   request_timeout、lolicon_proxy_origins。
   排行榜数据来自 pixivic 镜像，无需填写 Cookie。
-version: 1.0.3
+version: 1.0.4
 author: 小红楼
 repo: ""
 astrbot_version: ">=4.29.4"

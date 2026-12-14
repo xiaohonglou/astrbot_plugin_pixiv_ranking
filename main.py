@@ -26,7 +26,7 @@ def _cfg(config, key, default=None):
     return config.get(key, default) if hasattr(config, "get") else default
 
 
-@register(PLUGIN_NAME, "小红楼", "定时下载 Pixiv 排行榜图片推送并清理缓存", "1.0.3")
+@register(PLUGIN_NAME, "小红楼", "定时下载 Pixiv 排行榜图片推送并清理缓存", "1.0.5")
 class PixivRankingPlugin(Star):
     def __init__(self, context: Context, config: AstrBotConfig | dict | None = None):
         super().__init__(context, config)
@@ -37,6 +37,7 @@ class PixivRankingPlugin(Star):
         self._cron_closed = False
         self._downloader_session = None
         self._seen_ids: set = set()
+        self._skip_reason: str = ""
 
     # ── 配置读取 ──
     def cfg(self, key, default=None):
@@ -341,7 +342,13 @@ class PixivRankingPlugin(Star):
         import random
         random.shuffle(result)
         fresh = [x for x in result if x.get("id") not in self._seen_ids]
-        pick = (fresh or result)[:count]
+        pick = fresh[:count]
+        if not pick:
+            logger.info(
+                f"{LOG_PREFIX} pixivic 获取排行榜 {len(result)} 张，"
+                f"已无新作品（全部推过），本次跳过"
+            )
+            return []
         for x in pick:
             self._seen_ids.add(x.get("id"))
         if len(self._seen_ids) > 2000:
@@ -494,9 +501,11 @@ class PixivRankingPlugin(Star):
     async def _push_ranking(self) -> bool:
         if self._cron_closed:
             return False
+        self._skip_reason = ""
         illusts = await self._fetch_ranking()
         if not illusts:
-            logger.warning(f"{LOG_PREFIX} 无排行榜数据")
+            self._skip_reason = "本轮没有新作品（都推过了），已跳过"
+            logger.info(f"{LOG_PREFIX} 本次无新作品，跳过推送")
             return False
         # 下载
         paths = []
@@ -602,6 +611,8 @@ class PixivRankingPlugin(Star):
         ok = await self._push_ranking()
         if ok:
             yield event.plain_result("已触发 Pixiv 排行榜推送")
+        elif self._skip_reason:
+            yield event.plain_result(self._skip_reason)
         else:
             yield event.plain_result("推送失败，请检查 cookie/网络/配置")
 
